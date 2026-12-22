@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Regia · Giochi del Micillo</title>
+<style>
+:root { --fondo:#f3f1ea; --carta:#fff; --testo:#1d2033; --tenue:#6a6f86; --linea:#e3e0d6; --ok:#1d8a4e; --male:#c0392b; --oro:#b88400; --notte:#1b1f3b; --primario:#3a3fd1; }
+@media (prefers-color-scheme: dark) { :root { --fondo:#14162a; --carta:#1f2340; --testo:#eceefb; --tenue:#9aa0c4; --linea:#32376080; --primario:#7b80ff; } }
+* { box-sizing: border-box; }
+body { margin:0; background:var(--fondo); color:var(--testo); font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+main { max-width:1400px; margin:0 auto; padding:16px; }
+h1 { font-size:1.3rem; margin:0; } h2 { font-size:1rem; margin:0 0 10px; text-transform:uppercase; letter-spacing:.04em; color:var(--tenue); }
+.barra { display:flex; flex-wrap:wrap; gap:10px; align-items:center; background:var(--notte); color:#fff; border-radius:14px; padding:12px 16px; margin-bottom:14px; }
+.barra h1 { margin-right:auto; }
+.indic { background:#ffffff1a; border-radius:10px; padding:6px 10px; font-size:.9rem; }
+.indic b { font-size:1.05rem; }
+.indic.allarme { background:var(--male); }
+.griglia { display:grid; grid-template-columns: minmax(0,1fr) minmax(0,1.3fr); gap:14px; align-items:start; }
+@media (max-width: 900px) { .griglia { grid-template-columns: 1fr; } }
+.carta { background:var(--carta); border:1px solid var(--linea); border-radius:14px; padding:14px; margin-bottom:14px; }
+table { width:100%; border-collapse:collapse; font-variant-numeric: tabular-nums; }
+th, td { text-align:left; padding:6px 6px; border-top:1px solid var(--linea); vertical-align:top; }
+th { font-size:.78rem; color:var(--tenue); text-transform:uppercase; letter-spacing:.03em; border-top:0; }
+td.num, th.num { text-align:right; white-space:nowrap; }
+tr.podio td:first-child { color:var(--oro); font-weight:800; }
+.stato { font-size:.8rem; padding:2px 7px; border-radius:99px; background:var(--linea); color:var(--tenue); white-space:nowrap; }
+.stato.incorso { background:#d6f5e3; color:#146c3b; } .stato.attesa { background:#fff3cd; color:#7a5d00; }
+.stato.annullata { background:#fde0dd; color:#8c2a20; } .stato.liquidata { background:#e2e4ff; color:#2b2fa0; }
+.tavoli { display:grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap:10px; }
+.tavolo { border:1px solid var(--linea); border-radius:12px; padding:10px; background:var(--carta); }
+.tavolo.vuoto { opacity:.55; }
+.tavolo h3 { margin:0 0 6px; font-size:.95rem; display:flex; justify-content:space-between; gap:6px; }
+.partita { border-top:1px dashed var(--linea); padding-top:6px; margin-top:6px; font-size:.88rem; }
+.tenue { color:var(--tenue); font-size:.85rem; }
+.su { color:var(--ok); font-weight:700; } .giu { color:var(--male); font-weight:700; }
+.errore { padding:40px 10px; }
+@media (prefers-reduced-motion: reduce) { * { animation:none!important; transition:none!important; } }
+</style>
+</head>
+<body>
+<main id="regia"><p class="tenue">Caricamento…</p></main>
+<script type="module">
+import { rpc, configurato, ErroreServer } from './api.js';
+import { PUNTI_INIZIALI } from './logica.js';
+
+const fmt = n => Number(n).toLocaleString('it-IT', { useGrouping: 'always' });
+const hhmm = ms => ms ? new Date(ms).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }) : '—';
+const durata = ms => { const m = Math.max(0, Math.floor(ms / 60000)); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`; };
+const segnato = n => `${n > 0 ? '+' : n < 0 ? '−' : ''}${fmt(Math.abs(n))}`;
+function h(tag, props, ...figli) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) { if (v == null || v === false) continue; if (k === 'class') e.className = v; else e.setAttribute(k, v); }
+  for (const f of figli.flat(Infinity)) { if (f == null || f === false) continue; e.append(f.nodeType ? f : document.createTextNode(String(f))); }
+  return e;
+}
+const radice = document.getElementById('regia');
+const errore = (t, s) => radice.replaceChildren(h('div', { class: 'errore' }, h('h1', {}, t), h('p', {}, s)));
+
+const m = location.hash.match(/a=([A-Za-z0-9]+)/);
+const A = m ? m[1] : null;
+let dati = null, scarto = 0, ultimoOk = 0;
+
+async function aggiorna() {
+  try {
+    const t0 = Date.now();
+    const d = await rpc('regia', { p_a: A });
+    scarto = d.ora - Math.round((t0 + Date.now()) / 2);
+    dati = d; ultimoOk = Date.now();
+    disegna();
+  } catch (e) {
+    if (e instanceof ErroreServer && /regia non valido/.test(e.message)) return errore('Codice di regia non valido', 'Apri il link di regia completo.');
+    if (!dati) errore('Connessione non riuscita', e.message || 'Riprova.');
+  }
+}
+
+function disegna() {
+  const d = dati, ora = Date.now() + scarto;
+  const nomi = Object.fromEntries(d.giocatori.map(g => [g.pid, g.nome]));
+  const nome = p => nomi[p] ?? p;
+  const tav = Object.fromEntries(d.tavoli.map(t => [t.id, t]));
+  const titolo = p => { const t = tav[p.tavolo]; const g = t?.giochi.find(x => x.id === p.gioco); return t && t.giochi.length > 1 ? `${t.nome} · ${g?.nome ?? p.gioco}` : (g?.nome ?? t?.nome ?? p.tavolo); };
+  const atteso = PUNTI_INIZIALI * d.giocatori.length;
+  const impegnati = d.giocatori.filter(g => g.attiva).length;
+  const inCorso = d.aperte.filter(p => p.stato === 'incorso');
+  const cp = d.classificaPubblica;
+
+  const barra = h('div', { class: 'barra' },
+    h('h1', {}, 'Regia · Giochi del Micillo'),
+    h('div', { class: 'indic' }, 'Ora ', h('b', {}, hhmm(ora))),
+    h('div', { class: 'indic' }, 'Impegnati ', h('b', {}, `${impegnati}/${d.giocatori.length}`)),
+    h('div', { class: 'indic' }, 'Partite in corso ', h('b', {}, inCorso.length), ` · in attesa ${d.aperte.length - inCorso.length}`),
+    h('div', { class: 'indic' }, 'Concluse ', h('b', {}, d.conteggi.liquidate), ` · annullate ${d.conteggi.annullate}`),
+    h('div', { class: 'indic' }, 'Classifica pubblica: ', h('b', {}, cp.primaDellInizio ? 'non ancora' : cp.visibile ? 'VISIBILE' : 'nascosta'),
+      ` · cambia alle ${hhmm(cp.cambio)}`),
+    h('div', { class: 'indic' + (d.totale === atteso ? '' : ' allarme') }, 'Somma punti ', h('b', {}, fmt(d.totale)),
+      d.totale === atteso ? ' ✓' : ` ≠ ${fmt(atteso)}!`),
+    h('div', { class: 'indic' }, 'Aggiornato ', h('b', {}, `${Math.round((Date.now() - ultimoOk) / 1000)} s fa`)));
+
+  // tavoli con partite aperte
+  const perTavolo = d.tavoli.map(t => {
+    const ps = d.aperte.filter(p => p.tavolo === t.id);
+    const occ = ps.filter(p => p.stato === 'incorso').reduce((a, p) => a + p.giocatori.length, 0);
+    return h('div', { class: 'tavolo' + (ps.length ? '' : ' vuoto') },
+      h('h3', {}, h('span', {}, t.nome), h('span', { class: 'tenue' }, `posta ${fmt(t.posta)}`)),
+      ps.length ? ps.map(p => h('div', { class: 'partita' },
+        h('div', {}, h('span', { class: 'stato ' + p.stato }, p.stato === 'incorso' ? 'in corso' : 'in attesa'), ' ', titolo(p)),
+        h('div', {}, p.giocatori.map(x => nome(x) + (p.stato === 'attesa' && !p.accettati.includes(x) ? ' (?)' : '')).join(', ')),
+        h('div', { class: 'tenue' }, p.stato === 'incorso'
+          ? `da ${durata(ora - (p.creata))} · rimborso alle ${hhmm(p.scadenza)}` + (p.proposta ? ` · proposta di ${nome(p.proposta.da)} (${p.proposta.accettata.length}/${p.giocatori.length})` : '')
+          : `invito scade alle ${hhmm(p.scadenza)}`))) : h('div', { class: 'tenue' }, 'libero'),
+      occ ? h('div', { class: 'tenue', style: 'margin-top:6px' }, `${occ} giocatori al tavolo`) : null);
+  });
+
+  // classifica completa
+  const classifica = h('table', {},
+    h('thead', {}, h('tr', {}, h('th', {}, '#'), h('th', {}, 'Giocatore'), h('th', { class: 'num' }, 'Punti'), h('th', { class: 'num' }, 'Saldo'),
+      h('th', { class: 'num' }, 'In gioco'), h('th', { class: 'num' }, 'Vinte/giocate'), h('th', {}, 'Stato'))),
+    h('tbody', {}, d.giocatori.map((g, i) => {
+      const tot = g.saldo + g.inGioco;
+      const p = g.attiva && d.aperte.find(x => x.id === g.attiva);
+      return h('tr', { class: i < 3 ? 'podio' : null },
+        h('td', {}, i + 1), h('td', {}, g.nome),
+        h('td', { class: 'num' }, h('b', {}, fmt(tot)), ' ', h('span', { class: tot > PUNTI_INIZIALI ? 'su' : tot < PUNTI_INIZIALI ? 'giu' : 'tenue' }, segnato(tot - PUNTI_INIZIALI))),
+        h('td', { class: 'num' }, fmt(g.saldo)), h('td', { class: 'num' }, g.inGioco ? fmt(g.inGioco) : '—'),
+        h('td', { class: 'num' }, `${g.vinte}/${g.giocate}`),
+        h('td', {}, p ? h('span', { class: 'stato ' + p.stato }, titolo(p)) : h('span', { class: 'tenue' }, 'libero')));
+    })));
+
+  // ultime partite
+  const concluse = h('table', {},
+    h('thead', {}, h('tr', {}, h('th', {}, 'Ora'), h('th', {}, 'Gioco'), h('th', {}, 'Esito'))),
+    h('tbody', {}, d.concluse.map(p => h('tr', {},
+      h('td', {}, hhmm(p.fine)), h('td', {}, titolo(p), h('div', { class: 'tenue' }, `posta ${fmt(p.posta)}`)),
+      h('td', {}, p.stato === 'liquidata'
+        ? [...p.giocatori].sort((a, b) => (p.esito.premi[b] - p.esito.premi[a])).map(x => {
+            const n = p.esito.premi[x] - p.posta;
+            return h('div', {}, nome(x), ' ', h('span', { class: n > 0 ? 'su' : n < 0 ? 'giu' : 'tenue' }, segnato(n)));
+          })
+        : [h('span', { class: 'stato annullata' }, 'annullata'), ' ', h('span', { class: 'tenue' }, `${p.giocatori.map(nome).join(', ')} — ${p.motivo ?? ''}`)])))));
+
+  radice.replaceChildren(barra,
+    h('div', { class: 'carta' }, h('h2', {}, 'Tavoli'), h('div', { class: 'tavoli' }, perTavolo)),
+    h('div', { class: 'griglia' },
+      h('div', { class: 'carta' }, h('h2', {}, 'Classifica completa'), classifica),
+      h('div', { class: 'carta' }, h('h2', {}, 'Ultime partite concluse'), d.concluse.length ? concluse : h('p', { class: 'tenue' }, 'Nessuna partita conclusa.'))));
+}
+
+if (!configurato()) errore('Configurazione mancante', 'Manca il collegamento al server.');
+else if (!A) errore('Serve il link di regia', 'Questa pagina si apre solo dal link di regia completo.');
+else { aggiorna(); setInterval(() => { if (!document.hidden) aggiorna(); }, 4000); setInterval(() => dati && disegna(), 1000); }
+</script>
+</body>
+</html>
