@@ -25,12 +25,12 @@ function h(tag, props, ...figli) {
 }
 
 let avvisoTimer;
-function avviso(testo, errore = false) {
+function avviso(testo, errore = false, durata = null) {
   const a = document.getElementById('avviso');
   a.textContent = testo;
   a.className = 'mostra' + (errore ? ' errore' : '');
   clearTimeout(avvisoTimer);
-  avvisoTimer = setTimeout(() => { a.className = ''; }, errore ? 6000 : 3500);
+  avvisoTimer = setTimeout(() => { a.className = ''; }, durata || (errore ? 6000 : 3500));
 }
 
 function schermataErrore(titolo, testo) {
@@ -190,6 +190,11 @@ function schermataHome() {
     onclick: () => { nuova = { tavolo: null, gioco: null, sel: new Set(), filtro: '' }; vista = 'nuova'; render(); window.scrollTo(0, 0); },
   }, 'Nuova partita'));
   if (bloccato) nodi.push(h('p', { class: 'nota' }, 'Hai una partita in corso: concludila prima di iniziarne un\'altra.'));
+  for (const b of dati.blocchi || []) {
+    nodi.push(h('div', { class: 'proposta', style: 'border-left:4px solid var(--male)' },
+      h('strong', {}, `Sospetto passaggio di punti fraudolento`),
+      h('p', { style: 'margin:6px 0 0' }, `Fino alle ${hhmm(b.fino)} tu e ${nome(b.con)} non potete mettere in palio punti fra voi due.`)));
+  }
 
   if (daAccettare.length) {
     nodi.push(h('h2', { style: 'margin:16px 0 8px' }, 'Inviti da accettare'));
@@ -370,7 +375,11 @@ function schermataNuova() {
       h('p', { class: 'nota', id: 'nuova-regola' }),
       h('button', { class: 'btn primario largo', id: 'nuova-vai', onclick: ev => esegui(ev.currentTarget,
         () => rpc('crea_partita', { p_k: K, p_tavolo: t.id, p_gioco: g.id, p_partecipanti: [me, ...nuova.sel] }),
-        () => { vista = 'home'; nuova = { tavolo: null, gioco: null, sel: new Set(), filtro: '' }; return 'Partita creata: la tua posta è versata. Aspetta che gli altri accettino.'; }) },
+        r => {
+          vista = 'home'; nuova = { tavolo: null, gioco: null, sel: new Set(), filtro: '' };
+          if (typeof r === 'string' && r.startsWith('bloccata:')) { avviso(r.slice(9), true, 12000); return null; }
+          return 'Partita creata: la tua posta è versata. Aspetta che gli altri accettino.';
+        }) },
       `Crea e verso ${fmt(t.posta)}`)));
   }
   return h('div', {}, nodi);
@@ -400,7 +409,7 @@ function aggiornaFondoNuova() {
   const scelti = [...nuova.sel].map(nome).sort((a, b) => a.localeCompare(b, 'it'));
   conta.textContent = `Giocatori: ${n} (con te${scelti.length ? ': ' + scelti.join(', ') : ''}). Ammessi: ${descriviGiocatori(g.giocatori)}.`;
   regola.textContent = ok ? descriviRegola(g.regola, n, t.posta) : '';
-  vai.disabled = !ok;
+  vai.disabled = !ok && n !== 1;   // da soli il pulsante resta attivo: il server spiega che non si può
 }
 
 avvia().catch(e => { console.error(e); schermataErrore('Qualcosa non va', 'Ricarica la pagina. Se il problema resta, avvisa Flavio.'); });
