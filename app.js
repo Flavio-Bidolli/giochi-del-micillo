@@ -222,9 +222,11 @@ function cartaPartita(m) {
   const n = m.giocatori.length;
   const ioAccettato = m.accettati.includes(me);
   const nodi = [];
+  const nota = trovaGioco(trovaTavolo(m.tavolo), m.gioco)?.nota;
   nodi.push(h('div', { class: 'riga' },
     h('div', {}, h('strong', {}, titolo(m)), h('div', { class: 'nota' }, `Posta ${fmt(m.posta)} · ${n} giocatori · ${m.regola === 'vincitori' ? 'tutto ai vincitori' : 'piazzati'}`)),
     h('span', { class: `etichetta ${m.stato}` }, m.stato === 'attesa' ? 'in attesa' : 'in corso')));
+  if (nota) nodi.push(h('details', { style: 'margin:8px 0 0' }, h('summary', {}, 'Come si gioca'), h('p', {}, nota)));
 
   if (m.stato === 'attesa') {
     nodi.push(h('ul', { class: 'giocatori' }, m.giocatori.map(p =>
@@ -327,6 +329,7 @@ function schermataNuova() {
         h('strong', {}, g.nome), h('small', {}, `${descriviGiocatori(g.giocatori)} giocatori`)))));
   }
   const g = t && trovaGioco(t, nuova.gioco);
+  if (g?.nota) nodi.push(h('div', { class: 'proposta', style: 'margin-top:12px' }, h('strong', {}, `Come si gioca a ${g.nome}`), h('p', { style: 'margin:6px 0 0' }, g.nota)));
   if (g) {
     const altri = Object.entries(dati.nomi).filter(([pid]) => pid !== me)
       .sort((a, b) => a[1].localeCompare(b[1], 'it'));
