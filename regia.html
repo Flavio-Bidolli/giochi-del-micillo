@@ -94,7 +94,7 @@ function disegna() {
     h('div', { class: 'indic' }, 'Partite in corso ', h('b', {}, inCorso.length), ` · in attesa ${d.aperte.length - inCorso.length}`),
     h('div', { class: 'indic' }, 'Concluse ', h('b', {}, d.conteggi.liquidate), ` · annullate ${d.conteggi.annullate} · scadute ${d.conteggi.scadute ?? 0}`),
     h('div', { class: 'indic' }, 'Classifica pubblica: ',
-      cp.righe ? [h('b', {}, cp.finale ? `FINALE delle ${hhmm(cp.quando)}` : `delle ${hhmm(cp.quando)}`), ` · 1° ${cp.righe[0]?.nome ?? '—'}`] : h('b', {}, 'non ancora'),
+      cp.righe ? [h('b', {}, cp.finale ? `FINALE delle ${hhmm(cp.quando)}` : cp.inAttesa ? `delle ${hhmm(cp.quando)} · finale in attesa di ${cp.inAttesa} ${cp.inAttesa === 1 ? 'partita' : 'partite'}` : `delle ${hhmm(cp.quando)}`), ` · 1° ${cp.righe[0]?.nome ?? '—'}`] : h('b', {}, 'non ancora'),
       cp.cambio ? ` · prossima alle ${hhmm(cp.cambio)}` : ''),
     h('div', { class: 'indic' + (d.totale === atteso ? '' : ' allarme') }, 'Somma punti ', h('b', {}, fmt(d.totale)),
       d.totale === atteso ? ' ✓' : ` ≠ ${fmt(atteso)}!`, d.persi ? ` (persi ${fmt(d.persi)})` : ''),

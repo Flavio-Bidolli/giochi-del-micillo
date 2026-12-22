@@ -76,6 +76,7 @@ const REGOLAMENTI = {
   dobble: [['Regolamento', 'regole-dobble.pdf']],
   kittens: [['Regolamento', 'regole-kittens.pdf']],
   fastfriends: [['Regolamento', 'regole-fastfriends.pdf']],
+  perudo: [['Regolamento', 'regole-perudo.pdf']],
 };
 const bottoniRegole = gid => {
   const r = REGOLAMENTI[gid];
@@ -167,6 +168,7 @@ function aggiornaClassifica() {
     corpo.push(h('div', { class: 'riga' }, h('h3', {}, c.finale ? 'Classifica finale' : 'Classifica'),
       h('span', { class: 'nota' }, c.primaDellInizio ? 'modalità prova'
         : c.finale ? `alle ${hhmm(c.quando)}`
+        : c.inAttesa ? `delle ${hhmm(c.quando)} · la finale arriva quando finiscono le partite in corso (${c.inAttesa})`
         : `aggiornata alle ${hhmm(c.quando)} · prossima alle ${hhmm(c.cambio)}`)));
     corpo.push(h('ol', {}, c.righe.map((r, i) => h('li', {},
       h('span', { class: 'pos' }, `${i + 1}°`), h('span', {}, r.nome), h('span', { class: 'pt' }, fmt(r.punti))))));
@@ -234,7 +236,7 @@ function schermataHome() {
     h('p', {}, 'Due regole di ripartizione, a seconda del gioco: «tutto ai vincitori» (i vincitori a pari merito si dividono tutte le poste) e «piazzati» (da 3 giocatori il 2° riprende la posta, da 5 anche il 3°; il 1° prende il resto). A Risiko si entra versando metà dei propri punti: il 2° riprende la sua posta, il 1° prende tutto il resto.'),
     h('p', {}, `Se non vi mettete d'accordo entro il tempo massimo del tavolo (indicato sulla partita), le poste vanno perse per tutti: nessuno le riavrà indietro. Un invito non accettato entro ${sc.attesa} minuti decade con rimborso.`),
     h('p', {}, 'Per i giochi meno conosciuti c\'è il regolamento: pulsante «📖 Regolamento» quando scegli il gioco e sulla partita.'),
-    h('p', {}, `La classifica mostra i primi 3 e si aggiorna a ogni quarto d'ora.${dati.fine ? ` I giochi finiscono alle ${hhmm(dati.fine)}: da quel momento non si possono più creare né accettare partite, ma quelle in corso vanno chiuse come sempre. Vince chi è primo nella classifica finale delle ${hhmm(dati.fine)}.` : ''}`)));
+    h('p', {}, `La classifica mostra i primi 3 e si aggiorna a ogni quarto d'ora.${dati.fine ? ` I giochi finiscono alle ${hhmm(dati.fine)}: da quel momento non si possono più creare né accettare partite (gli inviti in attesa si annullano), ma quelle in corso vanno chiuse come sempre. Vince chi è primo nella classifica finale, calcolata appena si chiude l'ultima partita ancora in corso alle ${hhmm(dati.fine)}.` : ''}`)));
   if (concluse.length) {
     nodi.push(h('h2', { style: 'margin:16px 0 8px' }, 'Ultime partite'));
     nodi.push(...concluse.map(cartaConclusa));
