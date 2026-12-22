@@ -59,6 +59,13 @@ const nome = pid => dati?.nomi?.[pid] ?? '?';
 const tavoli = () => dati.tavoli;
 const trovaTavolo = id => dati.tavoli.find(t => t.id === id) || null;
 const trovaGioco = (t, id) => t?.giochi.find(g => g.id === id) || null;
+const esitoProposta = r => ({
+  proposta: 'Proposta inviata: attendi gli altri.',
+  registrata: 'Era già stata fatta la stessa proposta: vale come tua accettazione.',
+  gia: 'Hai già accettato questa proposta.',
+  liquidata: 'Era già stata fatta la stessa proposta: con la tua accettazione la partita è chiusa e i punti assegnati.',
+  annullata: 'Era già stata fatta la stessa proposta: con la tua accettazione la partita è annullata.',
+}[r] || 'Proposta inviata.');
 const titolo = m => { const t = trovaTavolo(m.tavolo); const g = trovaGioco(t, m.gioco);
   return t && g && t.giochi.length > 1 ? `${t.nome} · ${g.nome}` : (g?.nome ?? t?.nome ?? m.tavolo); };
 
@@ -302,10 +309,10 @@ function sezioneInCorso(m, n) {
   out.push(h('div', { class: 'azioni' },
     h('button', { class: 'btn primario', onclick: ev => esegui(ev.currentTarget,
       () => rpc('proponi', { p_k: K, p_mid: m.id, p_posizioni: { ...bozza } }),
-      () => { delete bozze[m.id]; return 'Proposta inviata: attendi gli altri.'; }) }, vinc ? 'Proponi l\'esito' : 'Proponi la classifica'),
+      r => { delete bozze[m.id]; return esitoProposta(r); }) }, vinc ? 'Proponi l\'esito' : 'Proponi la classifica'),
     h('button', { class: 'btn', onclick: ev => esegui(ev.currentTarget,
       () => rpc('proponi', { p_k: K, p_mid: m.id, p_annulla: true }),
-      () => 'Proposta di annullamento inviata.') }, 'Proponi di annullare')));
+      r => r === 'proposta' ? 'Proposta di annullamento inviata.' : esitoProposta(r)) }, 'Proponi di annullare')));
   return out;
 }
 
