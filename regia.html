@@ -81,7 +81,7 @@ function disegna() {
   const nome = p => nomi[p] ?? p;
   const tav = Object.fromEntries(d.tavoli.map(t => [t.id, t]));
   const titolo = p => { const t = tav[p.tavolo]; const g = t?.giochi.find(x => x.id === p.gioco); return t && t.giochi.length > 1 ? `${t.nome} · ${g?.nome ?? p.gioco}` : (g?.nome ?? t?.nome ?? p.tavolo); };
-  const atteso = PUNTI_INIZIALI * d.giocatori.length;
+  const atteso = PUNTI_INIZIALI * d.giocatori.length - (d.persi || 0);
   const impegnati = d.giocatori.filter(g => g.attiva).length;
   const inCorso = d.aperte.filter(p => p.stato === 'incorso');
   const cp = d.classificaPubblica;
@@ -91,11 +91,11 @@ function disegna() {
     h('div', { class: 'indic' }, 'Ora ', h('b', {}, hhmm(ora))),
     h('div', { class: 'indic' }, 'Impegnati ', h('b', {}, `${impegnati}/${d.giocatori.length}`)),
     h('div', { class: 'indic' }, 'Partite in corso ', h('b', {}, inCorso.length), ` · in attesa ${d.aperte.length - inCorso.length}`),
-    h('div', { class: 'indic' }, 'Concluse ', h('b', {}, d.conteggi.liquidate), ` · annullate ${d.conteggi.annullate}`),
+    h('div', { class: 'indic' }, 'Concluse ', h('b', {}, d.conteggi.liquidate), ` · annullate ${d.conteggi.annullate} · scadute ${d.conteggi.scadute ?? 0}`),
     h('div', { class: 'indic' }, 'Classifica pubblica: ', h('b', {}, cp.primaDellInizio ? 'non ancora' : cp.visibile ? 'VISIBILE' : 'nascosta'),
       ` · cambia alle ${hhmm(cp.cambio)}`),
     h('div', { class: 'indic' + (d.totale === atteso ? '' : ' allarme') }, 'Somma punti ', h('b', {}, fmt(d.totale)),
-      d.totale === atteso ? ' ✓' : ` ≠ ${fmt(atteso)}!`),
+      d.totale === atteso ? ' ✓' : ` ≠ ${fmt(atteso)}!`, d.persi ? ` (persi ${fmt(d.persi)})` : ''),
     h('div', { class: 'indic' }, 'Aggiornato ', h('b', {}, `${Math.round((Date.now() - ultimoOk) / 1000)} s fa`)));
 
   // tavoli con partite aperte
@@ -108,7 +108,7 @@ function disegna() {
         h('div', {}, h('span', { class: 'stato ' + p.stato }, p.stato === 'incorso' ? 'in corso' : 'in attesa'), ' ', titolo(p)),
         h('div', {}, p.giocatori.map(x => nome(x) + (p.stato === 'attesa' && !p.accettati.includes(x) ? ' (?)' : '')).join(', ')),
         h('div', { class: 'tenue' }, p.stato === 'incorso'
-          ? `da ${durata(ora - (p.creata))} · rimborso alle ${hhmm(p.scadenza)}` + (p.proposta ? ` · proposta di ${nome(p.proposta.da)} (${p.proposta.accettata.length}/${p.giocatori.length})` : '')
+          ? `da ${durata(ora - (p.creata))} · poste perse alle ${hhmm(p.scadenza)} se non c'è accordo` + (p.proposta ? ` · proposta di ${nome(p.proposta.da)} (${p.proposta.accettata.length}/${p.giocatori.length})` : '')
           : `invito scade alle ${hhmm(p.scadenza)}`))) : h('div', { class: 'tenue' }, 'libero'),
       occ ? h('div', { class: 'tenue', style: 'margin-top:6px' }, `${occ} giocatori al tavolo`) : null);
   });
@@ -138,7 +138,7 @@ function disegna() {
             const n = p.esito.premi[x] - p.posta;
             return h('div', {}, nome(x), ' ', h('span', { class: n > 0 ? 'su' : n < 0 ? 'giu' : 'tenue' }, segnato(n)));
           })
-        : [h('span', { class: 'stato annullata' }, 'annullata'), ' ', h('span', { class: 'tenue' }, `${p.giocatori.map(nome).join(', ')} — ${p.motivo ?? ''}`)])))));
+        : [h('span', { class: 'stato annullata' }, p.stato === 'scaduta' ? `scaduta: −${fmt(p.posta)} a testa` : 'annullata'), ' ', h('span', { class: 'tenue' }, `${p.giocatori.map(nome).join(', ')} — ${p.motivo ?? ''}`)])))));
 
   radice.replaceChildren(barra,
     h('div', { class: 'carta' }, h('h2', {}, 'Tavoli'), h('div', { class: 'tavoli' }, perTavolo)),
