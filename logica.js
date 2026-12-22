@@ -5,8 +5,8 @@ export const PUNTI_INIZIALI = 8000;
 export const SCADENZA_ATTESA_MIN = 10;     // tempo per accettare un invito, poi rimborso automatico
 
 // 22 dicembre 2026, ore 20:30 a Roma (UTC+1) = 19:30 UTC
-export const INIZIO_FESTA = Date.UTC(2026, 11, 22, 19, 20, 0);   // 20:20 a Roma: i punti contano da qui
-export const FINE_GIOCHI = Date.UTC(2026, 11, 22, 21, 45, 0);    // 22:45 a Roma: niente più partite nuove; classifica finale
+export const INIZIO_FESTA = Date.UTC(2026, 11, 22, 19, 40, 0);   // 20:40 a Roma: prima non si creano partite
+export const FINE_GIOCHI = Date.UTC(2026, 11, 22, 21, 55, 0);    // 22:55 a Roma: niente più partite nuove; poi classifica finale
 export const CICLO_CLASSIFICA_MIN = 15;   // classifica aggiornata a ogni quarto d'ora
 export const VISIBILE_CLASSIFICA_MIN = 5;
 

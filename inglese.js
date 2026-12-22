@@ -186,6 +186,7 @@ const MODELLI = [
   [`^(.*); gli altri perdono la posta\\.$`, (m, p) => p.replace(/riprende la posta/g, 'gets the stake back') + '; the others lose their stake.'],
   [`^${X} in (\\d+): i vincitori devono essere ${X}\\.$`, (m, g, n, v) => `${tr(g)} with ${n}: there must be ${v.replace(' o ', ' or ')} winner(s).`],
   [`^I giochi sono finiti alle ${T}: non si possono più (creare|accettare) partite\\.$`, (m, t, c) => `The games ended at ${t}: no more games can be ${c === 'creare' ? 'created' : 'accepted'}.`],
+  [`^I giochi iniziano alle ${T}\\.$`, 'The games start at $1.'],
   [`^Assegna un posto \\(da 1 a (\\d+)\\) a ogni giocatore\\.$`, 'Give every player a place (from 1 to $1).'],
   [`^Tu e ${X} non potete mettere in palio punti fra voi due ancora per (\\d+) min \\(sospetto passaggio di punti fraudolento\\)\\.$`,
     'You and $1 cannot put points at stake between the two of you for another $2 min (suspected fraudulent transfer of points).'],

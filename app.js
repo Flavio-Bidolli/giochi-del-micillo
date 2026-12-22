@@ -55,6 +55,7 @@ let fermo = false;
 let inCorso = null;        // richiesta di aggiornamento in volo
 let connessionePersa = false;
 let fineVista = false;
+let inizioVisto = false;
 
 const ora = () => Date.now() + scarto;
 const io = () => dati.io;
@@ -166,6 +167,7 @@ function ticchetta() {
   aggiornaClassifica();
   if (dati.classifica.cambio && ora() >= dati.classifica.cambio + 500) aggiorna();
   if (dati.fine && !fineVista && ora() >= dati.fine) { fineVista = true; firma = ''; aggiorna(); }
+  if (dati.inizio && !inizioVisto && ora() >= dati.inizio) { inizioVisto = true; firma = ''; aggiorna(); }
 }
 
 // ---------- classifica ----------
@@ -217,12 +219,14 @@ function schermataHome() {
   nodi.push(h('div', { class: 'carta classifica', id: 'classifica' }));
 
   const finito = !!dati.fine && ora() >= dati.fine;
-  const bloccato = !!me.attiva || finito;
+  const presto = !!dati.inizio && ora() < dati.inizio;
+  const bloccato = !!me.attiva || finito || presto;
   nodi.push(h('button', {
     class: 'btn primario largo', disabled: bloccato,
     onclick: () => { nuova = { tavolo: null, gioco: null, sel: new Set(), filtro: '' }; vista = 'nuova'; render(); window.scrollTo(0, 0); },
   }, 'Nuova partita'));
-  if (finito) nodi.push(h('p', { class: 'nota' }, `I giochi sono finiti alle ${hhmm(dati.fine)}: non si possono più creare né accettare partite. Chiudete quelle in corso.`));
+  if (presto) nodi.push(h('p', { class: 'nota' }, `I giochi iniziano alle ${hhmm(dati.inizio)}.`));
+  else if (finito) nodi.push(h('p', { class: 'nota' }, `I giochi sono finiti alle ${hhmm(dati.fine)}: non si possono più creare né accettare partite. Chiudete quelle in corso.`));
   else if (bloccato) nodi.push(h('p', { class: 'nota' }, 'Hai una partita in corso: concludila prima di iniziarne un\'altra.'));
   for (const b of dati.blocchi || []) {
     nodi.push(h('div', { class: 'proposta', style: 'border-left:4px solid var(--male)' },
