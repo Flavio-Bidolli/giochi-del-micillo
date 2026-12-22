@@ -75,6 +75,11 @@ async function avvia() {
   await aggiorna(true);
   if (fermo) return;
   try { localStorage.setItem('micillo_k', K); } catch { /* facoltativo */ }
+  // aprendo un altro link personale nella stessa scheda il browser non ricarica la pagina: lo facciamo noi
+  addEventListener('hashchange', () => {
+    const m = location.hash.match(/k=([A-Za-z0-9]+)/);
+    if (m && m[1] !== K) location.reload();
+  });
   setInterval(() => { if (!document.hidden) aggiorna(); }, INTERVALLO_MS);
   setInterval(ticchetta, 1000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) aggiorna(); });
