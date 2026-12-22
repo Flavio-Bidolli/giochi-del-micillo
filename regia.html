@@ -48,6 +48,7 @@ import { PUNTI_INIZIALI } from './logica.js';
 const fmt = n => Number(n).toLocaleString('it-IT', { useGrouping: 'always' });
 const hhmm = ms => ms ? new Date(ms).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }) : '—';
 const durata = ms => { const m = Math.max(0, Math.floor(ms / 60000)); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`; };
+const postaDi = (m, pid) => m.poste?.[pid] ?? m.posta;
 const segnato = n => `${n > 0 ? '+' : n < 0 ? '−' : ''}${fmt(Math.abs(n))}`;
 function h(tag, props, ...figli) {
   const e = document.createElement(tag);
@@ -104,7 +105,7 @@ function disegna() {
     const ps = d.aperte.filter(p => p.tavolo === t.id);
     const occ = ps.filter(p => p.stato === 'incorso').reduce((a, p) => a + p.giocatori.length, 0);
     return h('div', { class: 'tavolo' + (ps.length ? '' : ' vuoto') },
-      h('h3', {}, h('span', {}, t.nome), h('span', { class: 'tenue' }, `posta ${fmt(t.posta)}`)),
+      h('h3', {}, h('span', {}, t.nome), h('span', { class: 'tenue' }, t.giochi.every(g => g.posta === 'meta') ? 'posta: metà dei punti' : `posta ${fmt(t.posta)}`)),
       ps.length ? ps.map(p => h('div', { class: 'partita' },
         h('div', {}, h('span', { class: 'stato ' + p.stato }, p.stato === 'incorso' ? 'in corso' : 'in attesa'), ' ', titolo(p)),
         h('div', {}, p.giocatori.map(x => nome(x) + (p.stato === 'attesa' && !p.accettati.includes(x) ? ' (?)' : '')).join(', ')),
@@ -133,13 +134,13 @@ function disegna() {
   const concluse = h('table', {},
     h('thead', {}, h('tr', {}, h('th', {}, 'Ora'), h('th', {}, 'Gioco'), h('th', {}, 'Esito'))),
     h('tbody', {}, d.concluse.map(p => h('tr', {},
-      h('td', {}, hhmm(p.fine)), h('td', {}, titolo(p), h('div', { class: 'tenue' }, `posta ${fmt(p.posta)}`)),
+      h('td', {}, hhmm(p.fine)), h('td', {}, titolo(p), h('div', { class: 'tenue' }, p.poste && p.posta === 0 ? `in palio ${fmt(p.giocatori.reduce((a, x) => a + postaDi(p, x), 0))}` : `posta ${fmt(p.posta)}`)),
       h('td', {}, p.stato === 'liquidata'
         ? [...p.giocatori].sort((a, b) => (p.esito.premi[b] - p.esito.premi[a])).map(x => {
-            const n = p.esito.premi[x] - p.posta;
+            const n = p.esito.premi[x] - postaDi(p, x);
             return h('div', {}, nome(x), ' ', h('span', { class: n > 0 ? 'su' : n < 0 ? 'giu' : 'tenue' }, segnato(n)));
           })
-        : [h('span', { class: 'stato annullata' }, p.stato === 'scaduta' ? `scaduta: −${fmt(p.posta)} a testa` : 'annullata'), ' ', h('span', { class: 'tenue' }, `${p.giocatori.map(nome).join(', ')} — ${p.motivo ?? ''}`)])))));
+        : [h('span', { class: 'stato annullata' }, p.stato === 'scaduta' ? `scaduta: persi ${fmt(p.esito?.persi ?? p.posta * p.giocatori.length)}` : 'annullata'), ' ', h('span', { class: 'tenue' }, `${p.giocatori.map(nome).join(', ')} — ${p.motivo ?? ''}`)])))));
 
   radice.replaceChildren(barra,
     h('div', { class: 'carta' }, h('h2', {}, 'Tavoli'), h('div', { class: 'tavoli' }, perTavolo)),

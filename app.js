@@ -82,6 +82,10 @@ const bottoniRegole = gid => {
   return r ? h('div', { class: 'regole' }, r.map(([testo, file]) =>
     h('a', { class: 'btn regola', href: file, target: '_blank', rel: 'noopener' }, `📖 ${testo}`))) : null;
 };
+const postaDi = (m, pid) => m.poste?.[pid] ?? m.posta;          // posta versata da un giocatore
+const aMeta = g => g?.posta === 'meta';                           // posta = metà dei propri punti
+const mezzoSaldo = () => Math.floor(io().saldo / 2);
+const nomeRegola = r => ({ vincitori: 'tutto ai vincitori', piazzati: 'piazzati', primo_secondo: '1° e 2°' }[r] || r);
 const titolo = m => { const t = trovaTavolo(m.tavolo); const g = trovaGioco(t, m.gioco);
   return t && g && t.giochi.length > 1 ? `${t.nome} · ${g.nome}` : (g?.nome ?? t?.nome ?? m.tavolo); };
 
@@ -227,7 +231,7 @@ function schermataHome() {
     h('summary', {}, 'Come funziona'),
     h('p', {}, 'Ogni tavolo ha una posta (punti da pagare per partecipare). Un giocatore crea la partita e invita gli altri partecipanti: quando ciascuno accetta l\'invito, verserà la rispettiva posta.'),
     h('p', {}, 'A fine partita un giocatore propone la classifica (stesso posto = pari merito) e tutti i giocatori devono accettarla (se la condividono). Se qualcuno rifiuta, se ne propone un\'altra. Il monte premi è diviso fra i primi (dipende dal gioco e dal numero di partecipanti, tipicamente ricevono punti solo i primi 2 o 3).'),
-    h('p', {}, 'Due regole di ripartizione, a seconda del gioco: «tutto ai vincitori» (i vincitori a pari merito si dividono tutte le poste) e «piazzati» (da 3 giocatori il 2° riprende la posta, da 5 anche il 3°; il 1° prende il resto).'),
+    h('p', {}, 'Due regole di ripartizione, a seconda del gioco: «tutto ai vincitori» (i vincitori a pari merito si dividono tutte le poste) e «piazzati» (da 3 giocatori il 2° riprende la posta, da 5 anche il 3°; il 1° prende il resto). A Risiko si entra versando metà dei propri punti: il 2° riprende la sua posta, il 1° prende tutto il resto.'),
     h('p', {}, `Se non vi mettete d'accordo entro il tempo massimo del tavolo (indicato sulla partita), le poste vanno perse per tutti: nessuno le riavrà indietro. Un invito non accettato entro ${sc.attesa} minuti decade con rimborso.`),
     h('p', {}, 'Per i giochi meno conosciuti c\'è il regolamento: pulsante «📖 Regolamento» quando scegli il gioco e sulla partita.'),
     h('p', {}, `La classifica mostra i primi 3 e si aggiorna a ogni quarto d'ora.${dati.fine ? ` I giochi finiscono alle ${hhmm(dati.fine)}: da quel momento non si possono più creare né accettare partite, ma quelle in corso vanno chiuse come sempre. Vince chi è primo nella classifica finale delle ${hhmm(dati.fine)}.` : ''}`)));
@@ -241,10 +245,10 @@ function schermataHome() {
 function cartaConclusa(m) {
   let esito;
   if (m.stato === 'liquidata') {
-    const netto = (m.esito?.premi?.[io().pid] ?? 0) - m.posta;
+    const netto = (m.esito?.premi?.[io().pid] ?? 0) - postaDi(m, io().pid);
     esito = h('strong', { style: `color:var(--${netto >= 0 ? 'ok' : 'male'})` }, `${netto >= 0 ? '+' : '−'}${fmt(Math.abs(netto))}`);
   } else if (m.stato === 'scaduta') {
-    esito = h('strong', { style: 'color:var(--male)' }, `−${fmt(m.posta)}`);
+    esito = h('strong', { style: 'color:var(--male)' }, `−${fmt(postaDi(m, io().pid))}`);
   } else {
     esito = h('span', { class: 'etichetta annullata' }, 'annullata');
   }
@@ -258,9 +262,14 @@ function cartaPartita(m) {
   const n = m.giocatori.length;
   const ioAccettato = m.accettati.includes(me);
   const nodi = [];
-  const nota = trovaGioco(trovaTavolo(m.tavolo), m.gioco)?.nota;
+  const gm = trovaGioco(trovaTavolo(m.tavolo), m.gioco);
+  const nota = gm?.nota;
+  const meta = aMeta(gm);
+  const monte = m.giocatori.reduce((a, p) => a + (m.accettati.includes(p) ? postaDi(m, p) : 0), 0);
   nodi.push(h('div', { class: 'riga' },
-    h('div', {}, h('strong', {}, titolo(m)), h('div', { class: 'nota' }, `Posta ${fmt(m.posta)} · ${n} giocatori · ${m.regola === 'vincitori' ? 'tutto ai vincitori' : 'piazzati'}`)),
+    h('div', {}, h('strong', {}, titolo(m)), h('div', { class: 'nota' }, meta
+      ? `Posta: metà dei punti di ciascuno (in palio ${fmt(monte)}${m.stato === 'attesa' ? ' finora' : ''}) · ${n} giocatori · ${nomeRegola(m.regola)}`
+      : `Posta ${fmt(m.posta)} · ${n} giocatori · ${nomeRegola(m.regola)}`)),
     h('span', { class: `etichetta ${m.stato}` }, m.stato === 'attesa' ? 'in attesa' : 'in corso')));
   if (nota) nodi.push(h('details', { style: 'margin:8px 0 0' }, h('summary', {}, 'Come si gioca'), h('p', {}, nota)));
   nodi.push(bottoniRegole(m.gioco));
@@ -268,13 +277,13 @@ function cartaPartita(m) {
   if (m.stato === 'attesa') {
     nodi.push(h('ul', { class: 'giocatori' }, m.giocatori.map(p =>
       h('li', {}, h('span', {}, nome(p) + (p === me ? ' (tu)' : '')),
-        m.accettati.includes(p) ? h('span', { class: 'si' }, '✓ pronto') : h('span', { class: 'no' }, 'attende risposta')))));
+        m.accettati.includes(p) ? h('span', { class: 'si' }, meta ? `✓ ha versato ${fmt(postaDi(m, p))}` : '✓ pronto') : h('span', { class: 'no' }, 'attende risposta')))));
     nodi.push(h('p', { class: 'nota' }, `L'invito scade alle ${hhmm(m.scadenza)}; poi le poste tornano a chi ha già versato.`));
     const az = [];
     if (!ioAccettato) {
       az.push(h('button', { class: 'btn primario', onclick: ev => esegui(ev.currentTarget,
         () => rpc('accetta', { p_k: K, p_mid: m.id }),
-        r => r === 'iniziata' ? 'Partita iniziata. Buon divertimento!' : `Posta versata (${fmt(m.posta)}).`) }, `Accetto e verso ${fmt(m.posta)}`));
+        r => r === 'iniziata' ? 'Partita iniziata. Buon divertimento!' : 'Posta versata.') }, `Accetto e verso ${fmt(meta ? mezzoSaldo() : m.posta)}`));
       az.push(h('button', { class: 'btn pericolo', onclick: ev => esegui(ev.currentTarget,
         () => rpc('annulla', { p_k: K, p_mid: m.id }), () => 'Invito rifiutato: partita annullata.') }, 'Rifiuto'));
     } else {
@@ -297,10 +306,10 @@ function sezioneInCorso(m, n) {
     const ioHoAccettato = p.accettata.includes(me);
     const blocco = [h('div', {}, h('strong', {}, `${nome(p.da)} propone`), p.tipo === 'annulla' ? ': annullare la partita e restituire le poste.' : ':')];
     if (p.tipo === 'classifica') {
-      const premi = calcolaPremi(m.regola, m.giocatori, p.posizioni, m.posta);
+      const premi = calcolaPremi(m.regola, m.giocatori, p.posizioni, m.posta, m.poste);
       const ordine = [...m.giocatori].sort((a, b) => p.posizioni[a] - p.posizioni[b] || nome(a).localeCompare(nome(b), 'it'));
       blocco.push(h('ul', {}, ordine.map(id => {
-        const netto = premi[id] - m.posta;
+        const netto = premi[id] - postaDi(m, id);
         const posto = m.regola === 'vincitori' ? (p.posizioni[id] === 1 ? 'vince' : 'perde') : `${p.posizioni[id]}°`;
         return h('li', { class: 'riga' }, h('span', {}, `${posto} · ${nome(id)}${id === me ? ' (tu)' : ''}`),
           h('span', { class: netto >= 0 ? 'guad' : 'perd' }, `${netto >= 0 ? '+' : '−'}${fmt(Math.abs(netto))}`));
@@ -331,7 +340,9 @@ function sezioneInCorso(m, n) {
   }
   out.push(h('p', { class: 'nota' }, vinc
     ? 'A fine partita indica chi ha vinto (anche più di uno, se a pari merito o in squadra) e proponi l\'esito: tutti dovranno accettarlo.'
-    : 'A fine partita assegna un posto a ciascuno (stesso posto = pari merito) e proponi la classifica: tutti dovranno accettarla.'));
+    : m.regola === 'primo_secondo'
+      ? 'A fine partita indica il 1° e il 2° (uno solo per posto); agli altri dai un posto dal 3° in giù. Tutti dovranno accettare la classifica.'
+      : 'A fine partita assegna un posto a ciascuno (stesso posto = pari merito) e proponi la classifica: tutti dovranno accettarla.'));
   out.push(h('p', { class: 'nota' }, descriviRegola(m.regola, n, m.posta)));
   const opzioni = vinc ? [[1, 'vince'], [2, 'perde']] : Array.from({ length: n }, (_, i) => [i + 1, `${i + 1}°`]);
   out.push(h('div', { class: 'elenco' }, m.giocatori.map(id =>
@@ -361,7 +372,7 @@ function schermataNuova() {
       onclick: () => { nuova = { tavolo: t.id, gioco: t.giochi.length === 1 ? t.giochi[0].id : null, sel: new Set(), filtro: '' }; render(); } },
       h('strong', {}, t.nome),
       t.giochi.length > 1 ? h('span', {}, t.giochi.map(g => g.nome).join(' · ')) : null,
-      h('small', {}, `posta ${fmt(t.posta)}${t.giochi.some(g => REGOLAMENTI[g.id]) ? ' · 📖 regolamento' : ''}`)))));
+      h('small', {}, `${t.giochi.every(aMeta) ? 'posta: metà dei tuoi punti' : 'posta ' + fmt(t.posta)}${t.giochi.some(g => REGOLAMENTI[g.id]) ? ' · 📖 regolamento' : ''}`)))));
 
   const t = nuova.tavolo && trovaTavolo(nuova.tavolo);
   if (t && t.giochi.length > 1) {
@@ -380,7 +391,8 @@ function schermataNuova() {
     const massimo = Math.max(...g.giocatori);
     const aDue = massimo === 2;
     nodi.push(h('h3', { style: 'margin:16px 0 4px' }, aDue ? `${g.nome}: contro chi giochi?` : `${g.nome}: con chi giochi?`));
-    if (aDue) nodi.push(h('p', { class: 'nota' }, `Appena scegli l'avversario la partita è creata e versi la posta (${fmt(t.posta)}); l'altro dovrà accettarla. Se sbagli nome, annulla la partita: ti torna la posta.`));
+    const mia = aMeta(g) ? mezzoSaldo() : t.posta;
+    if (aDue) nodi.push(h('p', { class: 'nota' }, `Appena scegli l'avversario la partita è creata e versi la posta (${fmt(mia)}); l'altro dovrà accettarla. Se sbagli nome, annulla la partita: ti torna la posta.`));
     const cerca = h('input', { type: 'search', id: 'cerca', placeholder: 'Cerca un nome…', autocomplete: 'off',
       value: nuova.filtro, style: 'width:100%;font:inherit;padding:11px 12px;border-radius:12px;border:1px solid var(--linea);background:var(--carta);color:var(--testo);margin-bottom:8px',
       oninput: ev => { nuova.filtro = ev.target.value; filtraElenco(); } });
@@ -408,7 +420,7 @@ function schermataNuova() {
       h('p', { class: 'nota', id: 'nuova-conta' }),
       h('p', { class: 'nota', id: 'nuova-regola' }),
       h('button', { class: 'btn primario largo', id: 'nuova-vai', onclick: ev => creaPartita(ev.currentTarget, t, g) },
-      `Crea e verso ${fmt(t.posta)}`)));
+      `Crea e verso ${fmt(mia)}`)));
   }
   return h('div', {}, nodi);
 }
