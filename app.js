@@ -1,10 +1,12 @@
 import { rpc, configurato, ErroreServer } from './api.js';
 import { calcolaPremi, descriviGiocatori, descriviRegola } from './logica.js';
+import { attivaInglese } from './inglese.js';
 
 // ---------- utilità ----------
 const PROVA = new URLSearchParams(location.search).has('prova'); // prima della festa: classifica sempre visibile
 const INTERVALLO_MS = 3000;
-const fmt = n => Number(n).toLocaleString('it-IT', { useGrouping: 'always' });
+let EN = false;            // pagina in inglese (link con ?lang=en)
+const fmt = n => Number(n).toLocaleString(EN ? 'en-US' : 'it-IT', { useGrouping: 'always' });
 const hhmm = ms => new Date(ms).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
 const mmss = ms => { const s = Math.max(0, Math.round(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 
@@ -100,6 +102,14 @@ function leggiToken() {
 async function avvia() {
   if (!configurato()) return schermataErrore('Configurazione mancante', 'Manca il collegamento al server.');
   K = leggiToken();
+  if (K) {
+    const q = new URLSearchParams(location.search).get('lang');
+    try {
+      if (q === 'en') localStorage.setItem('micillo_en', K); else if (q) localStorage.removeItem('micillo_en');
+      EN = q === 'en' || localStorage.getItem('micillo_en') === K;
+    } catch { EN = q === 'en'; }
+    if (EN) attivaInglese();
+  }
   if (!K) return schermataErrore('Serve il tuo link personale', 'Questa applicazione si apre solo dal link personale che hai ricevuto. Riaprilo da lì.');
   await aggiorna(true);
   if (fermo) return;
