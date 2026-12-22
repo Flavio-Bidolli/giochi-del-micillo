@@ -71,7 +71,7 @@ const esitoProposta = r => ({
 // regolamenti consultabili (PDF accanto alla pagina), per id del gioco
 const REGOLAMENTI = {
   risiko: [['Regolamento', 'regole-risiko.pdf']],
-  bang: [['Regolamento', 'regole-bang.pdf']],
+  bang: [['Regolamento gioco classico', 'regole-bang.pdf'], ['Regolamento Bang di Flavio', 'regole-bangflavio.pdf']],
   onitama: [['Regolamento', 'regole-onitama.pdf']],
   dobble: [['Regolamento', 'regole-dobble.pdf']],
   kittens: [['Regolamento', 'regole-kittens.pdf']],
