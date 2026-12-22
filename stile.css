@@ -70,3 +70,9 @@ details p { margin: 6px 0; font-size: .92rem; }
 .errore-pagina { padding: 24px 6px; }
 .errore-pagina h2 { margin-bottom: 8px; }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+/* nomi scelti in una nuova partita, con la × per toglierli */
+.scelti { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; }
+.scelti:empty { display: none; }
+.scelto-nome { display: inline-flex; align-items: center; gap: 6px; font: inherit; font-weight: 600; padding: 6px 6px 6px 12px; border-radius: 99px; border: 1px solid var(--primario); background: color-mix(in srgb, var(--primario) 10%, var(--carta)); color: var(--testo); cursor: pointer; }
+.scelto-nome .x { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--primario); color: #fff; font-size: 15px; line-height: 1; }

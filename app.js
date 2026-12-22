@@ -360,13 +360,24 @@ function schermataNuova() {
   if (g) {
     const altri = Object.entries(dati.nomi).filter(([pid]) => pid !== me)
       .sort((a, b) => a[1].localeCompare(b[1], 'it'));
-    nodi.push(h('h3', { style: 'margin:16px 0 4px' }, `${g.nome}: con chi giochi?`));
+    const massimo = Math.max(...g.giocatori);
+    const aDue = massimo === 2;
+    nodi.push(h('h3', { style: 'margin:16px 0 4px' }, aDue ? `${g.nome}: contro chi giochi?` : `${g.nome}: con chi giochi?`));
+    if (aDue) nodi.push(h('p', { class: 'nota' }, `Appena scegli l'avversario la partita è creata e versi la posta (${fmt(t.posta)}); l'altro dovrà accettarla. Se sbagli nome, annulla la partita: ti torna la posta.`));
     const cerca = h('input', { type: 'search', id: 'cerca', placeholder: 'Cerca un nome…', autocomplete: 'off',
       value: nuova.filtro, style: 'width:100%;font:inherit;padding:11px 12px;border-radius:12px;border:1px solid var(--linea);background:var(--carta);color:var(--testo);margin-bottom:8px',
       oninput: ev => { nuova.filtro = ev.target.value; filtraElenco(); } });
     nodi.push(cerca);
     nodi.push(h('div', { class: 'carta elenco', id: 'elenco-giocatori' }, altri.map(([pid, n]) =>
-      h('label', { 'data-nome': semplifica(n) }, h('input', { type: 'checkbox', checked: nuova.sel.has(pid), onchange: ev => {
+      h('label', { 'data-nome': semplifica(n) }, h('input', { type: 'checkbox', 'data-pid': pid, checked: nuova.sel.has(pid), onchange: ev => {
+        if (ev.target.checked && aDue) {          // a due: scelto l'avversario la partita parte subito
+          nuova.sel = new Set([pid]); ev.target.blur(); creaPartita(null, t, g); return;
+        }
+        if (ev.target.checked && nuova.sel.size + 1 >= massimo) {   // già al completo
+          ev.target.checked = false;
+          avviso(`${g.nome}: al massimo ${massimo} giocatori. Togli prima un nome con la ×.`, true);
+          return;
+        }
         if (ev.target.checked) nuova.sel.add(pid); else nuova.sel.delete(pid);
         if (ev.target.checked && nuova.filtro) {   // dopo una scelta fatta cercando: si riparte dalla ricerca vuota
           nuova.filtro = ''; const c = document.getElementById('cerca'); c.value = ''; filtraElenco(); c.focus();
@@ -375,19 +386,25 @@ function schermataNuova() {
       } }), n)),
       h('p', { class: 'nota', id: 'nessuno', style: 'display:none;margin:8px 4px' }, 'Nessun nome trovato.')));
     setTimeout(filtraElenco, 0);
-    nodi.push(h('div', { class: 'fondo' },
+    if (!aDue) nodi.push(h('div', { class: 'fondo' },
+      h('div', { id: 'scelti', class: 'scelti' }),
       h('p', { class: 'nota', id: 'nuova-conta' }),
       h('p', { class: 'nota', id: 'nuova-regola' }),
-      h('button', { class: 'btn primario largo', id: 'nuova-vai', onclick: ev => esegui(ev.currentTarget,
-        () => rpc('crea_partita', { p_k: K, p_tavolo: t.id, p_gioco: g.id, p_partecipanti: [me, ...nuova.sel] }),
-        r => {
-          vista = 'home'; nuova = { tavolo: null, gioco: null, sel: new Set(), filtro: '' };
-          if (typeof r === 'string' && r.startsWith('bloccata:')) { avviso(r.slice(9), true, 12000); return null; }
-          return 'Partita creata: la tua posta è versata. Aspetta che gli altri accettino.';
-        }) },
+      h('button', { class: 'btn primario largo', id: 'nuova-vai', onclick: ev => creaPartita(ev.currentTarget, t, g) },
       `Crea e verso ${fmt(t.posta)}`)));
   }
   return h('div', {}, nodi);
+}
+
+function creaPartita(btn, t, g) {
+  return esegui(btn,
+    () => rpc('crea_partita', { p_k: K, p_tavolo: t.id, p_gioco: g.id, p_partecipanti: [io().pid, ...nuova.sel] }),
+    r => {
+      vista = 'home'; nuova = { tavolo: null, gioco: null, sel: new Set(), filtro: '' };
+      window.scrollTo(0, 0);
+      if (typeof r === 'string' && r.startsWith('bloccata:')) { avviso(r.slice(9), true, 12000); return null; }
+      return 'Partita creata: la tua posta è versata. Aspetta che gli altri accettino.';
+    });
 }
 
 function filtraElenco() {
@@ -408,6 +425,13 @@ function aggiornaFondoNuova() {
   const conta = document.getElementById('nuova-conta');
   const regola = document.getElementById('nuova-regola');
   const vai = document.getElementById('nuova-vai');
+  const scelti0 = document.getElementById('scelti');
+  if (scelti0) scelti0.replaceChildren(...[...nuova.sel].sort((a, b) => nome(a).localeCompare(nome(b), 'it')).map(pid =>
+    h('button', { class: 'scelto-nome', type: 'button', 'aria-label': `Togli ${nome(pid)}`, onclick: () => {
+      nuova.sel.delete(pid);
+      const c = document.querySelector(`#elenco-giocatori input[data-pid="${pid}"]`); if (c) c.checked = false;
+      aggiornaFondoNuova();
+    } }, nome(pid), h('span', { class: 'x' }, '×'))));
   if (!g || !conta || !vai) return;
   const n = nuova.sel.size + 1;
   const ok = g.giocatori.includes(n);
