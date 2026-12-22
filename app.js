@@ -52,6 +52,7 @@ let renderPendente = false;
 let fermo = false;
 let inCorso = null;        // richiesta di aggiornamento in volo
 let connessionePersa = false;
+let fineVista = false;
 
 const ora = () => Date.now() + scarto;
 const io = () => dati.io;
@@ -102,7 +103,7 @@ function aggiorna(primo = false) {
     scarto = d.ora - Math.round((t0 + Date.now()) / 2);
     if (connessionePersa) { connessionePersa = false; avviso('Connessione ristabilita.'); }
     const { ora: _o, classifica, ...resto } = d;
-    const nuovaFirma = JSON.stringify(resto) + classifica.visibile + JSON.stringify(classifica.righe);
+    const nuovaFirma = JSON.stringify(resto) + classifica.visibile + classifica.quando + JSON.stringify(classifica.righe);
     dati = d;
     if (nuovaFirma !== firma) { firma = nuovaFirma; render(); }
   }).catch(e => {
@@ -135,6 +136,7 @@ function ticchetta() {
   if (!dati) return;
   aggiornaClassifica();
   if (dati.classifica.cambio && ora() >= dati.classifica.cambio + 500) aggiorna();
+  if (dati.fine && !fineVista && ora() >= dati.fine) { fineVista = true; firma = ''; aggiorna(); }
 }
 
 // ---------- classifica ----------
@@ -144,15 +146,15 @@ function aggiornaClassifica() {
   const c = dati.classifica;
   const corpo = [];
   if (c.visibile && c.righe) {
-    corpo.push(h('div', { class: 'riga' }, h('h3', {}, 'Classifica'),
-      h('span', { class: 'nota' }, c.primaDellInizio ? 'modalità prova' : `visibile ancora ${mmss(c.cambio - ora())}`)));
+    corpo.push(h('div', { class: 'riga' }, h('h3', {}, c.finale ? 'Classifica finale' : 'Classifica'),
+      h('span', { class: 'nota' }, c.primaDellInizio ? 'modalità prova'
+        : c.finale ? `alle ${hhmm(c.quando)}`
+        : `aggiornata alle ${hhmm(c.quando)} · prossima alle ${hhmm(c.cambio)}`)));
     corpo.push(h('ol', {}, c.righe.map((r, i) => h('li', {},
       h('span', { class: 'pos' }, `${i + 1}°`), h('span', {}, r.nome), h('span', { class: 'pt' }, fmt(r.punti))))));
   } else {
     corpo.push(h('h3', {}, 'Classifica'));
-    corpo.push(h('p', { class: 'nascosta nota' }, c.primaDellInizio
-      ? `La classifica comparirà all'inizio della festa (${hhmm(c.cambio)}).`
-      : `Nascosta. Riappare fra ${mmss(c.cambio - ora())}.`));
+    corpo.push(h('p', { class: 'nascosta nota' }, `La prima classifica comparirà alle ${hhmm(c.cambio)}.`));
   }
   box.replaceChildren(...corpo);
 }
@@ -184,12 +186,14 @@ function schermataHome() {
     me.inGioco ? h('div', { class: 'ingioco' }, `${fmt(me.inGioco)} punti messi in gioco nella partita in corso`) : null));
   nodi.push(h('div', { class: 'carta classifica', id: 'classifica' }));
 
-  const bloccato = !!me.attiva;
+  const finito = !!dati.fine && ora() >= dati.fine;
+  const bloccato = !!me.attiva || finito;
   nodi.push(h('button', {
     class: 'btn primario largo', disabled: bloccato,
     onclick: () => { nuova = { tavolo: null, gioco: null, sel: new Set(), filtro: '' }; vista = 'nuova'; render(); window.scrollTo(0, 0); },
   }, 'Nuova partita'));
-  if (bloccato) nodi.push(h('p', { class: 'nota' }, 'Hai una partita in corso: concludila prima di iniziarne un\'altra.'));
+  if (finito) nodi.push(h('p', { class: 'nota' }, `I giochi sono finiti alle ${hhmm(dati.fine)}: non si possono più creare né accettare partite. Chiudete quelle in corso.`));
+  else if (bloccato) nodi.push(h('p', { class: 'nota' }, 'Hai una partita in corso: concludila prima di iniziarne un\'altra.'));
   for (const b of dati.blocchi || []) {
     nodi.push(h('div', { class: 'proposta', style: 'border-left:4px solid var(--male)' },
       h('strong', {}, `Sospetto passaggio di punti fraudolento`),
@@ -210,7 +214,8 @@ function schermataHome() {
     h('p', {}, 'Ogni tavolo ha una posta (punti da pagare per partecipare). Un giocatore crea la partita e invita gli altri partecipanti: quando ciascuno accetta l\'invito, verserà la rispettiva posta.'),
     h('p', {}, 'A fine partita un giocatore propone la classifica (stesso posto = pari merito) e tutti i giocatori devono accettarla (se la condividono). Se qualcuno rifiuta, se ne propone un\'altra. Il monte premi è diviso fra i primi (dipende dal gioco e dal numero di partecipanti, tipicamente ricevono punti solo i primi 2 o 3).'),
     h('p', {}, 'Due regole di ripartizione, a seconda del gioco: «tutto ai vincitori» (i vincitori a pari merito si dividono tutte le poste) e «piazzati» (da 3 giocatori il 2° riprende la posta, da 5 anche il 3°; il 1° prende il resto).'),
-    h('p', {}, `Se non vi mettete d'accordo entro il tempo massimo del tavolo (indicato sulla partita), le poste vanno perse per tutti: nessuno le riavrà indietro. Un invito non accettato entro ${sc.attesa} minuti decade con rimborso.`)));
+    h('p', {}, `Se non vi mettete d'accordo entro il tempo massimo del tavolo (indicato sulla partita), le poste vanno perse per tutti: nessuno le riavrà indietro. Un invito non accettato entro ${sc.attesa} minuti decade con rimborso.`),
+    h('p', {}, `La classifica mostra i primi 3 e si aggiorna a ogni quarto d'ora.${dati.fine ? ` I giochi finiscono alle ${hhmm(dati.fine)}: da quel momento non si possono più creare né accettare partite, ma quelle in corso vanno chiuse come sempre. Vince chi è primo nella classifica finale delle ${hhmm(dati.fine)}.` : ''}`)));
   if (concluse.length) {
     nodi.push(h('h2', { style: 'margin:16px 0 8px' }, 'Ultime partite'));
     nodi.push(...concluse.map(cartaConclusa));
