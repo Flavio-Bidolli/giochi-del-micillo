@@ -63,6 +63,7 @@ const esitoProposta = r => ({
   proposta: 'Proposta inviata: attendi gli altri.',
   registrata: 'Era già stata fatta la stessa proposta: vale come tua accettazione.',
   gia: 'Hai già accettato questa proposta.',
+  sostituita: 'La proposta precedente è stata respinta e sostituita dalla tua: ora gli altri devono accettarla.',
   liquidata: 'Era già stata fatta la stessa proposta: con la tua accettazione la partita è chiusa e i punti assegnati.',
   annullata: 'Era già stata fatta la stessa proposta: con la tua accettazione la partita è annullata.',
 }[r] || 'Proposta inviata.');
