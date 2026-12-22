@@ -297,6 +297,12 @@ function sezioneInCorso(m, n) {
 
   const bozza = bozze[m.id] || (bozze[m.id] = {});
   const vinc = m.regola === 'vincitori';
+  if (m.rifiuto) {
+    const cosa = m.rifiuto.tipo === 'annulla' ? 'la proposta di annullamento' : vinc ? 'l\'esito proposto' : 'la classifica';
+    const chi = m.rifiuto.da === me ? 'Hai rifiutato' : `${nome(m.rifiuto.da)} ha rifiutato`;
+    out.push(h('div', { class: 'proposta', style: 'border-left:4px solid var(--male)' },
+      h('strong', {}, `${chi} ${cosa}.`), h('div', { class: 'nota' }, 'Proponetene un\'altra qui sotto.')));
+  }
   out.push(h('p', { class: 'nota' }, vinc
     ? 'A fine partita indica chi ha vinto (anche più di uno, se a pari merito o in squadra) e proponi l\'esito: tutti dovranno accettarlo.'
     : 'A fine partita assegna un posto a ciascuno (stesso posto = pari merito) e proponi la classifica: tutti dovranno accettarla.'));
