@@ -68,6 +68,20 @@ const esitoProposta = r => ({
   liquidata: 'Era già stata fatta la stessa proposta: con la tua accettazione la partita è chiusa e i punti assegnati.',
   annullata: 'Era già stata fatta la stessa proposta: con la tua accettazione la partita è annullata.',
 }[r] || 'Proposta inviata.');
+// regolamenti consultabili (PDF accanto alla pagina), per id del gioco
+const REGOLAMENTI = {
+  risiko: [['Regolamento', 'regole-risiko.pdf']],
+  bang: [['Regolamento', 'regole-bang.pdf']],
+  onitama: [['Regolamento', 'regole-onitama.pdf']],
+  dobble: [['Regolamento', 'regole-dobble.pdf']],
+  kittens: [['Regolamento', 'regole-kittens.pdf']],
+  fastfriends: [['Regolamento', 'regole-fastfriends.pdf']],
+};
+const bottoniRegole = gid => {
+  const r = REGOLAMENTI[gid];
+  return r ? h('div', { class: 'regole' }, r.map(([testo, file]) =>
+    h('a', { class: 'btn regola', href: file, target: '_blank', rel: 'noopener' }, `📖 ${testo}`))) : null;
+};
 const titolo = m => { const t = trovaTavolo(m.tavolo); const g = trovaGioco(t, m.gioco);
   return t && g && t.giochi.length > 1 ? `${t.nome} · ${g.nome}` : (g?.nome ?? t?.nome ?? m.tavolo); };
 
@@ -215,6 +229,7 @@ function schermataHome() {
     h('p', {}, 'A fine partita un giocatore propone la classifica (stesso posto = pari merito) e tutti i giocatori devono accettarla (se la condividono). Se qualcuno rifiuta, se ne propone un\'altra. Il monte premi è diviso fra i primi (dipende dal gioco e dal numero di partecipanti, tipicamente ricevono punti solo i primi 2 o 3).'),
     h('p', {}, 'Due regole di ripartizione, a seconda del gioco: «tutto ai vincitori» (i vincitori a pari merito si dividono tutte le poste) e «piazzati» (da 3 giocatori il 2° riprende la posta, da 5 anche il 3°; il 1° prende il resto).'),
     h('p', {}, `Se non vi mettete d'accordo entro il tempo massimo del tavolo (indicato sulla partita), le poste vanno perse per tutti: nessuno le riavrà indietro. Un invito non accettato entro ${sc.attesa} minuti decade con rimborso.`),
+    h('p', {}, 'Per i giochi meno conosciuti c\'è il regolamento: pulsante «📖 Regolamento» quando scegli il gioco e sulla partita.'),
     h('p', {}, `La classifica mostra i primi 3 e si aggiorna a ogni quarto d'ora.${dati.fine ? ` I giochi finiscono alle ${hhmm(dati.fine)}: da quel momento non si possono più creare né accettare partite, ma quelle in corso vanno chiuse come sempre. Vince chi è primo nella classifica finale delle ${hhmm(dati.fine)}.` : ''}`)));
   if (concluse.length) {
     nodi.push(h('h2', { style: 'margin:16px 0 8px' }, 'Ultime partite'));
@@ -248,6 +263,7 @@ function cartaPartita(m) {
     h('div', {}, h('strong', {}, titolo(m)), h('div', { class: 'nota' }, `Posta ${fmt(m.posta)} · ${n} giocatori · ${m.regola === 'vincitori' ? 'tutto ai vincitori' : 'piazzati'}`)),
     h('span', { class: `etichetta ${m.stato}` }, m.stato === 'attesa' ? 'in attesa' : 'in corso')));
   if (nota) nodi.push(h('details', { style: 'margin:8px 0 0' }, h('summary', {}, 'Come si gioca'), h('p', {}, nota)));
+  nodi.push(bottoniRegole(m.gioco));
 
   if (m.stato === 'attesa') {
     nodi.push(h('ul', { class: 'giocatori' }, m.giocatori.map(p =>
@@ -345,7 +361,7 @@ function schermataNuova() {
       onclick: () => { nuova = { tavolo: t.id, gioco: t.giochi.length === 1 ? t.giochi[0].id : null, sel: new Set(), filtro: '' }; render(); } },
       h('strong', {}, t.nome),
       t.giochi.length > 1 ? h('span', {}, t.giochi.map(g => g.nome).join(' · ')) : null,
-      h('small', {}, `posta ${fmt(t.posta)}`)))));
+      h('small', {}, `posta ${fmt(t.posta)}${t.giochi.some(g => REGOLAMENTI[g.id]) ? ' · 📖 regolamento' : ''}`)))));
 
   const t = nuova.tavolo && trovaTavolo(nuova.tavolo);
   if (t && t.giochi.length > 1) {
@@ -357,6 +373,7 @@ function schermataNuova() {
   }
   const g = t && trovaGioco(t, nuova.gioco);
   if (g?.nota) nodi.push(h('div', { class: 'proposta', style: 'margin-top:12px' }, h('strong', {}, `Come si gioca a ${g.nome}`), h('p', { style: 'margin:6px 0 0' }, g.nota)));
+  if (g) nodi.push(bottoniRegole(g.id));
   if (g) {
     const altri = Object.entries(dati.nomi).filter(([pid]) => pid !== me)
       .sort((a, b) => a[1].localeCompare(b[1], 'it'));
