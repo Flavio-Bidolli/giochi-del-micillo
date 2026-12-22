@@ -1,0 +1,359 @@
+import { rpc, configurato, ErroreServer } from './api.js';
+import { calcolaPremi, descriviGiocatori, descriviRegola } from './logica.js';
+
+// ---------- utilità ----------
+const PROVA = new URLSearchParams(location.search).has('prova'); // prima della festa: classifica sempre visibile
+const INTERVALLO_MS = 3000;
+const fmt = n => Number(n).toLocaleString('it-IT', { useGrouping: 'always' });
+const hhmm = ms => new Date(ms).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
+const mmss = ms => { const s = Math.max(0, Math.round(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+
+function h(tag, props, ...figli) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v === false || v == null) continue;
+    if (k === 'class') e.className = v;
+    else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else if (v === true) e.setAttribute(k, '');
+    else e.setAttribute(k, v);
+  }
+  for (const f of figli.flat(Infinity)) {
+    if (f == null || f === false) continue;
+    e.append(f.nodeType ? f : document.createTextNode(String(f)));
+  }
+  return e;
+}
+
+let avvisoTimer;
+function avviso(testo, errore = false) {
+  const a = document.getElementById('avviso');
+  a.textContent = testo;
+  a.className = 'mostra' + (errore ? ' errore' : '');
+  clearTimeout(avvisoTimer);
+  avvisoTimer = setTimeout(() => { a.className = ''; }, errore ? 6000 : 3500);
+}
+
+function schermataErrore(titolo, testo) {
+  fermo = true;
+  document.getElementById('app').replaceChildren(
+    h('div', { class: 'errore-pagina' }, h('h2', {}, titolo), h('p', {}, testo)));
+}
+
+// ---------- stato ----------
+let K = null;              // codice personale
+let dati = null;           // ultima risposta del server
+let firma = '';            // per ridisegnare solo quando qualcosa cambia
+let scarto = 0;            // orologio del server − orologio del telefono
+let vista = 'home';
+let nuova = { tavolo: null, gioco: null, sel: new Set() };
+const bozze = {};          // classifica in compilazione: bozze[idPartita][pid] = posto
+let renderPendente = false;
+let fermo = false;
+let inCorso = null;        // richiesta di aggiornamento in volo
+let connessionePersa = false;
+
+const ora = () => Date.now() + scarto;
+const io = () => dati.io;
+const nome = pid => dati?.nomi?.[pid] ?? '?';
+const tavoli = () => dati.tavoli;
+const trovaTavolo = id => dati.tavoli.find(t => t.id === id) || null;
+const trovaGioco = (t, id) => t?.giochi.find(g => g.id === id) || null;
+const titolo = m => { const t = trovaTavolo(m.tavolo); const g = trovaGioco(t, m.gioco);
+  return t && g && t.giochi.length > 1 ? `${t.nome} · ${g.nome}` : (g?.nome ?? t?.nome ?? m.tavolo); };
+
+// ---------- avvio e aggiornamento ----------
+function leggiToken() {
+  const m = location.hash.match(/k=([A-Za-z0-9]+)/);
+  if (m) return m[1];
+  try { return localStorage.getItem('micillo_k'); } catch { return null; }
+}
+
+async function avvia() {
+  if (!configurato()) return schermataErrore('Configurazione mancante', 'Manca il collegamento al server.');
+  K = leggiToken();
+  if (!K) return schermataErrore('Serve il tuo link personale', 'Questa applicazione si apre solo dal link personale che hai ricevuto. Riaprilo da lì.');
+  await aggiorna(true);
+  if (fermo) return;
+  try { localStorage.setItem('micillo_k', K); } catch { /* facoltativo */ }
+  setInterval(() => { if (!document.hidden) aggiorna(); }, INTERVALLO_MS);
+  setInterval(ticchetta, 1000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) aggiorna(); });
+}
+
+function aggiorna(primo = false) {
+  if (fermo) return Promise.resolve();
+  if (inCorso) return inCorso;
+  const t0 = Date.now();
+  inCorso = rpc('stato', { p_k: K, p_prova: PROVA }).then(d => {
+    scarto = d.ora - Math.round((t0 + Date.now()) / 2);
+    if (connessionePersa) { connessionePersa = false; avviso('Connessione ristabilita.'); }
+    const { ora: _o, classifica, ...resto } = d;
+    const nuovaFirma = JSON.stringify(resto) + classifica.visibile + JSON.stringify(classifica.righe);
+    dati = d;
+    if (nuovaFirma !== firma) { firma = nuovaFirma; render(); }
+  }).catch(e => {
+    if (e instanceof ErroreServer && e.daUtente && /Link non valido/.test(e.message)) {
+      try { localStorage.removeItem('micillo_k'); } catch { /* facoltativo */ }
+      return schermataErrore('Link non valido', 'Il link non corrisponde a nessun invitato. Riapri quello che ti è stato consegnato.');
+    }
+    if (primo && !dati) return schermataErrore('Connessione non riuscita', 'Non riesco a raggiungere il server. Controlla la connessione e ricarica la pagina.');
+    if (!connessionePersa) { connessionePersa = true; avviso('Connessione persa: riprovo…', true); }
+  }).finally(() => { inCorso = null; });
+  return inCorso;
+}
+
+async function esegui(btn, fn, dopo) {
+  if (btn) btn.disabled = true;
+  try {
+    const r = await fn();
+    const msg = dopo ? dopo(r) : null;
+    if (msg) avviso(msg);
+  } catch (e) {
+    avviso(e instanceof ErroreServer ? e.message : 'Operazione non riuscita: riprova.', true);
+  } finally {
+    if (btn) btn.disabled = false;
+    firma = '';             // forza il ridisegno con i dati nuovi
+    await aggiorna();
+  }
+}
+
+function ticchetta() {
+  if (!dati) return;
+  aggiornaClassifica();
+  if (dati.classifica.cambio && ora() >= dati.classifica.cambio + 500) aggiorna();
+}
+
+// ---------- classifica ----------
+function aggiornaClassifica() {
+  const box = document.getElementById('classifica');
+  if (!box || !dati) return;
+  const c = dati.classifica;
+  const corpo = [];
+  if (c.visibile && c.righe) {
+    corpo.push(h('div', { class: 'riga' }, h('h3', {}, 'Classifica'),
+      h('span', { class: 'nota' }, c.primaDellInizio ? 'modalità prova' : `visibile ancora ${mmss(c.cambio - ora())}`)));
+    corpo.push(h('ol', {}, c.righe.map((r, i) => h('li', {},
+      h('span', { class: 'pos' }, `${i + 1}°`), h('span', {}, r.nome), h('span', { class: 'pt' }, fmt(r.punti))))));
+  } else {
+    corpo.push(h('h3', {}, 'Classifica'));
+    corpo.push(h('p', { class: 'nascosta nota' }, c.primaDellInizio
+      ? `La classifica comparirà all'inizio della festa (${hhmm(c.cambio)}).`
+      : `Nascosta. Riappare fra ${mmss(c.cambio - ora())}.`));
+  }
+  box.replaceChildren(...corpo);
+}
+
+// ---------- schermate ----------
+function render() {
+  if (!dati || fermo) return;
+  const a = document.activeElement;
+  if (a && a.tagName === 'SELECT') { renderPendente = true; return; }
+  renderPendente = false;
+  document.getElementById('app').replaceChildren(vista === 'nuova' ? schermataNuova() : schermataHome());
+  aggiornaClassifica();
+  if (vista === 'nuova') aggiornaFondoNuova();
+}
+document.addEventListener('focusout', () => { if (renderPendente) setTimeout(render, 80); });
+
+function schermataHome() {
+  const me = io();
+  const partite = dati.partite;
+  const daAccettare = partite.filter(m => m.stato === 'attesa' && !m.accettati.includes(me.pid));
+  const attive = partite.filter(m => (m.stato === 'attesa' && m.accettati.includes(me.pid)) || m.stato === 'incorso');
+  const concluse = partite.filter(m => m.stato === 'liquidata' || m.stato === 'annullata')
+    .sort((x, y) => (y.fine || 0) - (x.fine || 0)).slice(0, 8);
+
+  const nodi = [];
+  nodi.push(h('div', { class: 'testata' },
+    h('div', { class: 'nome' }, `Ciao ${me.nome}`),
+    h('div', { class: 'saldo' }, fmt(me.saldo), h('small', {}, 'punti')),
+    me.inGioco ? h('div', { class: 'ingioco' }, `${fmt(me.inGioco)} punti messi in gioco nella partita in corso`) : null));
+  nodi.push(h('div', { class: 'carta classifica', id: 'classifica' }));
+
+  const bloccato = !!me.attiva;
+  nodi.push(h('button', {
+    class: 'btn primario largo', disabled: bloccato,
+    onclick: () => { nuova = { tavolo: null, gioco: null, sel: new Set() }; vista = 'nuova'; render(); window.scrollTo(0, 0); },
+  }, 'Nuova partita'));
+  if (bloccato) nodi.push(h('p', { class: 'nota' }, 'Hai una partita in corso: concludila prima di iniziarne un\'altra.'));
+
+  if (daAccettare.length) {
+    nodi.push(h('h2', { style: 'margin:16px 0 8px' }, 'Inviti da accettare'));
+    nodi.push(...daAccettare.map(cartaPartita));
+  }
+  if (attive.length) {
+    nodi.push(h('h2', { style: 'margin:16px 0 8px' }, 'Le tue partite'));
+    nodi.push(...attive.map(cartaPartita));
+  }
+  const sc = dati.scadenze;
+  nodi.push(h('details', {},
+    h('summary', {}, 'Come funziona'),
+    h('p', {}, 'Ogni tavolo ha una posta. Chi crea la partita sceglie i giocatori: la posta di ciascuno viene versata quando accetta l\'invito.'),
+    h('p', {}, 'A fine partita uno propone la classifica (stesso posto = pari merito) e tutti i giocatori devono accettarla. Se qualcuno rifiuta, se ne propone un\'altra. Il monte premi, cioè tutte le poste, va ai primi.'),
+    h('p', {}, 'Due regole di ripartizione, a seconda del gioco: «tutto ai vincitori» (i vincitori a pari merito si dividono tutte le poste) e «piazzati» (da 3 giocatori il 2° riprende la posta, da 5 anche il 3°; il 1° prende il resto).'),
+    h('p', {}, `Se non vi mettete d'accordo entro il tempo massimo del tavolo (indicato sulla partita), le poste tornano a tutti. Un invito non accettato entro ${sc.attesa} minuti decade con rimborso.`)));
+  if (concluse.length) {
+    nodi.push(h('h2', { style: 'margin:16px 0 8px' }, 'Ultime partite'));
+    nodi.push(...concluse.map(cartaConclusa));
+  }
+  return h('div', {}, nodi);
+}
+
+function cartaConclusa(m) {
+  let esito;
+  if (m.stato === 'liquidata') {
+    const netto = (m.esito?.premi?.[io().pid] ?? 0) - m.posta;
+    esito = h('strong', { style: `color:var(--${netto >= 0 ? 'ok' : 'male'})` }, `${netto >= 0 ? '+' : '−'}${fmt(Math.abs(netto))}`);
+  } else {
+    esito = h('span', { class: 'etichetta annullata' }, 'annullata');
+  }
+  return h('div', { class: 'carta' },
+    h('div', { class: 'riga' }, h('div', {}, h('strong', {}, titolo(m)), h('div', { class: 'nota' }, m.giocatori.map(nome).join(', '))), esito),
+    m.stato === 'annullata' && m.motivo ? h('div', { class: 'nota' }, m.motivo) : null);
+}
+
+function cartaPartita(m) {
+  const me = io().pid;
+  const n = m.giocatori.length;
+  const ioAccettato = m.accettati.includes(me);
+  const nodi = [];
+  nodi.push(h('div', { class: 'riga' },
+    h('div', {}, h('strong', {}, titolo(m)), h('div', { class: 'nota' }, `Posta ${fmt(m.posta)} · ${n} giocatori · ${m.regola === 'vincitori' ? 'tutto ai vincitori' : 'piazzati'}`)),
+    h('span', { class: `etichetta ${m.stato}` }, m.stato === 'attesa' ? 'in attesa' : 'in corso')));
+
+  if (m.stato === 'attesa') {
+    nodi.push(h('ul', { class: 'giocatori' }, m.giocatori.map(p =>
+      h('li', {}, h('span', {}, nome(p) + (p === me ? ' (tu)' : '')),
+        m.accettati.includes(p) ? h('span', { class: 'si' }, '✓ pronto') : h('span', { class: 'no' }, 'attende risposta')))));
+    nodi.push(h('p', { class: 'nota' }, `L'invito scade alle ${hhmm(m.scadenza)}; poi le poste tornano a chi ha già versato.`));
+    const az = [];
+    if (!ioAccettato) {
+      az.push(h('button', { class: 'btn primario', onclick: ev => esegui(ev.currentTarget,
+        () => rpc('accetta', { p_k: K, p_mid: m.id }),
+        r => r === 'iniziata' ? 'Partita iniziata. Buon divertimento!' : `Posta versata (${fmt(m.posta)}).`) }, `Accetto e verso ${fmt(m.posta)}`));
+      az.push(h('button', { class: 'btn pericolo', onclick: ev => esegui(ev.currentTarget,
+        () => rpc('annulla', { p_k: K, p_mid: m.id }), () => 'Invito rifiutato: partita annullata.') }, 'Rifiuto'));
+    } else {
+      az.push(h('button', { class: 'btn pericolo', onclick: ev => esegui(ev.currentTarget,
+        () => rpc('annulla', { p_k: K, p_mid: m.id }), () => 'Partita annullata: poste restituite.') }, 'Annulla la partita'));
+    }
+    nodi.push(h('div', { class: 'azioni' }, az));
+  } else {
+    nodi.push(h('p', { class: 'nota' }, `Senza accordo entro le ${hhmm(m.scadenza)} le poste tornano a tutti.`));
+    nodi.push(...sezioneInCorso(m, n));
+  }
+  return h('div', { class: 'carta' + (m.stato === 'attesa' && !ioAccettato ? ' evidenza' : '') }, nodi);
+}
+
+function sezioneInCorso(m, n) {
+  const me = io().pid;
+  const out = [];
+  const p = m.proposta;
+  if (p) {
+    const ioHoAccettato = p.accettata.includes(me);
+    const blocco = [h('div', {}, h('strong', {}, `${nome(p.da)} propone`), p.tipo === 'annulla' ? ': annullare la partita e restituire le poste.' : ':')];
+    if (p.tipo === 'classifica') {
+      const premi = calcolaPremi(m.regola, m.giocatori, p.posizioni, m.posta);
+      const ordine = [...m.giocatori].sort((a, b) => p.posizioni[a] - p.posizioni[b] || nome(a).localeCompare(nome(b), 'it'));
+      blocco.push(h('ul', {}, ordine.map(id => {
+        const netto = premi[id] - m.posta;
+        const posto = m.regola === 'vincitori' ? (p.posizioni[id] === 1 ? 'vince' : 'perde') : `${p.posizioni[id]}°`;
+        return h('li', { class: 'riga' }, h('span', {}, `${posto} · ${nome(id)}${id === me ? ' (tu)' : ''}`),
+          h('span', { class: netto >= 0 ? 'guad' : 'perd' }, `${netto >= 0 ? '+' : '−'}${fmt(Math.abs(netto))}`));
+      })));
+    }
+    blocco.push(h('p', { class: 'nota' }, `Hanno accettato: ${p.accettata.map(nome).join(', ')} (${p.accettata.length}/${n}).`));
+    out.push(h('div', { class: 'proposta' }, blocco));
+    const az = [];
+    if (!ioHoAccettato) {
+      az.push(h('button', { class: 'btn primario', onclick: ev => esegui(ev.currentTarget,
+        () => rpc('rispondi', { p_k: K, p_mid: m.id, p_accetta: true }),
+        r => r === 'liquidata' ? 'Punti assegnati.' : r === 'annullata' ? 'Partita annullata: poste restituite.' : 'Accettato: attendiamo gli altri.') }, 'Accetto'));
+    }
+    az.push(h('button', { class: 'btn pericolo', onclick: ev => esegui(ev.currentTarget,
+      () => rpc('rispondi', { p_k: K, p_mid: m.id, p_accetta: false }),
+      () => 'Proposta respinta: se ne può fare un\'altra.') }, ioHoAccettato ? 'Ritira la mia accettazione e respingi' : 'Respingo'));
+    out.push(h('div', { class: 'azioni' }, az));
+    return out;
+  }
+
+  const bozza = bozze[m.id] || (bozze[m.id] = {});
+  const vinc = m.regola === 'vincitori';
+  out.push(h('p', { class: 'nota' }, vinc
+    ? 'A fine partita indica chi ha vinto (anche più di uno, se a pari merito o in squadra) e proponi l\'esito: tutti dovranno accettarlo.'
+    : 'A fine partita assegna un posto a ciascuno (stesso posto = pari merito) e proponi la classifica: tutti dovranno accettarla.'));
+  out.push(h('p', { class: 'nota' }, descriviRegola(m.regola, n, m.posta)));
+  const opzioni = vinc ? [[1, 'vince'], [2, 'perde']] : Array.from({ length: n }, (_, i) => [i + 1, `${i + 1}°`]);
+  out.push(h('div', { class: 'elenco' }, m.giocatori.map(id =>
+    h('label', {}, h('span', { style: 'flex:1' }, nome(id) + (id === me ? ' (tu)' : '')),
+      h('select', { onchange: ev => { bozza[id] = ev.target.value ? Number(ev.target.value) : undefined; } },
+        h('option', { value: '', selected: !bozza[id] }, vinc ? 'esito…' : 'posto…'),
+        opzioni.map(([v, et]) => h('option', { value: v, selected: bozza[id] === v }, et)))))));
+  out.push(h('div', { class: 'azioni' },
+    h('button', { class: 'btn primario', onclick: ev => esegui(ev.currentTarget,
+      () => rpc('proponi', { p_k: K, p_mid: m.id, p_posizioni: { ...bozza } }),
+      () => { delete bozze[m.id]; return 'Proposta inviata: attendi gli altri.'; }) }, vinc ? 'Proponi l\'esito' : 'Proponi la classifica'),
+    h('button', { class: 'btn', onclick: ev => esegui(ev.currentTarget,
+      () => rpc('proponi', { p_k: K, p_mid: m.id, p_annulla: true }),
+      () => 'Proposta di annullamento inviata.') }, 'Proponi di annullare')));
+  return out;
+}
+
+function schermataNuova() {
+  const me = io().pid;
+  const nodi = [];
+  nodi.push(h('div', { class: 'barra' },
+    h('button', { class: 'btn', onclick: () => { vista = 'home'; render(); } }, '← Indietro'),
+    h('h2', {}, 'Nuova partita')));
+  nodi.push(h('p', { class: 'nota' }, 'Scegli il tavolo:'));
+  nodi.push(h('div', { class: 'griglia' }, tavoli().map(t =>
+    h('button', { class: 'tavolo' + (nuova.tavolo === t.id ? ' scelto' : ''),
+      onclick: () => { nuova = { tavolo: t.id, gioco: t.giochi.length === 1 ? t.giochi[0].id : null, sel: new Set() }; render(); } },
+      h('strong', {}, t.nome),
+      t.giochi.length > 1 ? h('span', {}, t.giochi.map(g => g.nome).join(' · ')) : null,
+      h('small', {}, `posta ${fmt(t.posta)}`)))));
+
+  const t = nuova.tavolo && trovaTavolo(nuova.tavolo);
+  if (t && t.giochi.length > 1) {
+    nodi.push(h('h3', { style: 'margin:16px 0 6px' }, 'Quale gioco?'));
+    nodi.push(h('div', { class: 'griglia' }, t.giochi.map(g =>
+      h('button', { class: 'tavolo' + (nuova.gioco === g.id ? ' scelto' : ''), style: 'min-height:56px',
+        onclick: () => { nuova.gioco = g.id; render(); } },
+        h('strong', {}, g.nome), h('small', {}, `${descriviGiocatori(g.giocatori)} giocatori`)))));
+  }
+  const g = t && trovaGioco(t, nuova.gioco);
+  if (g) {
+    const altri = Object.entries(dati.nomi).filter(([pid]) => pid !== me)
+      .sort((a, b) => a[1].localeCompare(b[1], 'it'));
+    nodi.push(h('h3', { style: 'margin:16px 0 4px' }, `${g.nome}: con chi giochi?`));
+    nodi.push(h('div', { class: 'carta elenco' }, altri.map(([pid, n]) =>
+      h('label', {}, h('input', { type: 'checkbox', checked: nuova.sel.has(pid), onchange: ev => {
+        if (ev.target.checked) nuova.sel.add(pid); else nuova.sel.delete(pid);
+        aggiornaFondoNuova();
+      } }), n))));
+    nodi.push(h('div', { class: 'fondo' },
+      h('p', { class: 'nota', id: 'nuova-conta' }),
+      h('p', { class: 'nota', id: 'nuova-regola' }),
+      h('button', { class: 'btn primario largo', id: 'nuova-vai', onclick: ev => esegui(ev.currentTarget,
+        () => rpc('crea_partita', { p_k: K, p_tavolo: t.id, p_gioco: g.id, p_partecipanti: [me, ...nuova.sel] }),
+        () => { vista = 'home'; nuova = { tavolo: null, gioco: null, sel: new Set() }; return 'Partita creata: la tua posta è versata. Aspetta che gli altri accettino.'; }) },
+      `Crea e verso ${fmt(t.posta)}`)));
+  }
+  return h('div', {}, nodi);
+}
+
+function aggiornaFondoNuova() {
+  const t = nuova.tavolo && trovaTavolo(nuova.tavolo);
+  const g = trovaGioco(t, nuova.gioco);
+  const conta = document.getElementById('nuova-conta');
+  const regola = document.getElementById('nuova-regola');
+  const vai = document.getElementById('nuova-vai');
+  if (!g || !conta || !vai) return;
+  const n = nuova.sel.size + 1;
+  const ok = g.giocatori.includes(n);
+  conta.textContent = `Giocatori: ${n} (con te). Ammessi: ${descriviGiocatori(g.giocatori)}.`;
+  regola.textContent = ok ? descriviRegola(g.regola, n, t.posta) : '';
+  vai.disabled = !ok;
+}
+
+avvia().catch(e => { console.error(e); schermataErrore('Qualcosa non va', 'Ricarica la pagina. Se il problema resta, avvisa Flavio.'); });
